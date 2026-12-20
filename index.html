@@ -3177,13 +3177,13 @@
     el.textContent = msg || "Incorrect email or password / गलत ईमेल या पासवर्ड";
     el.classList.remove("hidden");
   }
-  // clears everything that identifies this browser as signed in: our own session record
-  // plus every Supabase "sb-…-auth-token" key (its exact name varies by project ref)
+  // clears everything that identifies this browser as signed in: our own session record,
+  // every kg_* key (cached snapshots, PII, PIN, flags, drafts), and every Supabase auth token
   function clearAuthStorage(){
     try {
       localStorage.removeItem(SESSION_KEY);
       Object.keys(localStorage).forEach(function(k){
-        if (/^sb-.*-auth-token/.test(k)) localStorage.removeItem(k);
+        if (/^sb-.*-auth-token/.test(k) || /^kg_/.test(k)) localStorage.removeItem(k);
       });
     } catch(e){}
   }
@@ -3596,13 +3596,8 @@
   var _gmOrdersData = [];
 
   function showGodMode(){
-    hideAll();
-    $("view-god-mode").classList.remove("hidden");
-    $("header-actions").classList.remove("hidden");
-    updateAuthButton();
-    pushView("godmode");
-    paintHindi();
-    renderGodMode();
+    showToast("Admin access requires server-side authentication (disabled in static client).");
+    return;
   }
 
   function renderGodMode(){
@@ -3615,11 +3610,10 @@
   function downloadCSV(filename, rows){
     if (!rows || !rows.length){ showToast("No data to export / निर्यात के लिए डेटा नहीं"); return; }
     var keys = Object.keys(rows[0]);
-    var csvContent = keys.map(function(k){ return '"' + String(k).replace(/"/g, '""') + '"'; }).join(",") + "\n";
+    var csvContent = keys.map(function(k){ return csvCell(k); }).join(",") + "\n";
     rows.forEach(function(row){
       var line = keys.map(function(k){
-        var val = row[k] == null ? "" : String(row[k]);
-        return '"' + val.replace(/"/g, '""') + '"';
+        return csvCell(row[k]);
       }).join(",");
       csvContent += line + "\n";
     });
@@ -4380,8 +4374,8 @@
     var totalQty = 0, totalAmt = 0;
     box.innerHTML = '<div class="tscroll"><table class="tf-table"><thead><tr><th></th><th>Part</th><th class="num">Rate</th><th class="num">Qty</th><th class="num">Subtotal</th><th></th></tr></thead><tbody>'+
       _coLines.map(function(l){
-        var r = state.catalog[skuToIndex(l.sku)];
-        var rate = (r && r.mrp) ? Number(r.mrp) : (netRate(l.sku) || 0);
+        var idx = skuToIndex(l.sku), r = state.catalog[idx];
+        var rate = (r && r.mrp) ? Number(r.mrp) : (netRate(idx) || 0);
         var sub = rate * Number(l.qty||0);
         totalQty += Number(l.qty||0);
         totalAmt += sub;
@@ -5099,10 +5093,10 @@
         var linesText = _coLines.map(function(l){
           var item = state.catalog[skuToIndex(l.sku)];
           return (item ? item.product_code : l.sku) + " x " + l.qty;
-        }).join("%0A");
+        }).join("\n");
         var waUrl = "https://wa.me/91" + phone.replace(/\D/g,"") + "?text=" +
-          encodeURIComponent("नमस्ते " + name + ", KrishiGears से आपका ऑर्डर दर्ज हो गया है:%0A" + decodeURIComponent(linesText) + "%0Aधन्यवाद!");
-        m.innerHTML = 'Order created ✓ &middot; <a href="' + waUrl + '" target="_blank" rel="noopener" style="font-weight:700;color:var(--green-dark);">Send Bill on WhatsApp / व्हाट्सऐप पर रसीद भेजें</a>';
+          encodeURIComponent("नमस्ते " + name + ", KrishiGears से आपका ऑर्डर दर्ज हो गया है:\n" + linesText + "\nधन्यवाद!");
+        m.innerHTML = 'Order created ✓ &middot; <a href="' + esc(waUrl) + '" target="_blank" rel="noopener" style="font-weight:700;color:var(--green-dark);">Send Bill on WhatsApp / व्हाट्सऐप पर रसीद भेजें</a>';
       } else {
         m.textContent = "Order created ✓ — see it under Requests → retail.";
       }
@@ -5181,12 +5175,12 @@
       this.textContent = "Copied ✓"; var b = this; setTimeout(function(){ b.textContent = "Copy link / कॉपी"; }, 1500);
     };
     if ($("m-store-wa")) $("m-store-wa").onclick = function(){
-      window.open("https://wa.me/?text="+encodeURIComponent("Order farm spare parts here: "+$("m-store-link").value), "_blank");
+      window.open("https://wa.me/?text="+encodeURIComponent("Order farm spare parts here: "+$("m-store-link").value), "_blank", "noopener");
     };
     // one-tap share from the closed row — don't let the tap also toggle the accordion
     if ($("ms-share-wa")) $("ms-share-wa").onclick = function(e){
       e.preventDefault(); e.stopPropagation();
-      window.open("https://wa.me/?text="+encodeURIComponent("Order farm spare parts here: "+storeLink()), "_blank");
+      window.open("https://wa.me/?text="+encodeURIComponent("Order farm spare parts here: "+storeLink()), "_blank", "noopener");
     };
     renderMoreMargins();
     var ml = $("m-margins-list"); if (ml) ml.addEventListener("click", onMarginsClick);
@@ -7865,7 +7859,9 @@
         apply(); return true;
       };
       $("counter-mult-input").addEventListener("change", function(){
-        var inp = this, mult = parseFloat(inp.value) || 3;
+        var inp = this, raw = parseFloat(inp.value);
+        var mult = (isFinite(raw) && raw >= 1 && raw <= 20) ? raw : 3;
+        inp.value = String(mult);
         _multLock(function(){
           if (state.account) state.account.retailMult = mult;
           drawCoLines();
@@ -7881,15 +7877,22 @@
         var coSec = $("m-co-sec"); if (coSec) coSec.open = true;
       };
     }
+    function effectiveRetailMult(){
+      var inp = parseFloat(($("counter-mult-input")||{}).value);
+      if (inp >= 1 && inp <= 20) return inp;
+      var acct = parseFloat(state.account && state.account.retailMult);
+      if (acct >= 1 && acct <= 20) return acct;
+      return 3;
+    }
     function openCounterBillModal(){
       if (!_coLines.length){ showToast("No items in bill / कोई पुर्ज़ा नहीं"); return; }
       var modal = $("cb-modal-overlay"); if (!modal) return;
       var preview = $("cb-bill-preview");
       var totAmt = 0;
-      var mult = parseFloat(($("counter-mult-input")||{}).value) || 3;
+      var mult = effectiveRetailMult();
       var linesHtml = _coLines.map(function(l){
-        var item = state.catalog[skuToIndex(l.sku)];
-        var r = (item && item.mrp) ? Number(item.mrp) : (netRate(l.sku)||0) * mult;
+        var idx = skuToIndex(l.sku), item = state.catalog[idx];
+        var r = (item && item.mrp) ? Number(item.mrp) : (netRate(idx)||0) * mult;
         var sub = r * l.qty;
         totAmt += sub;
         return '<div class="cb-line-row"><span>' + esc((item ? item.product_code : l.sku) + ' × ' + l.qty) +
@@ -7926,20 +7929,20 @@
           return;
         }
         var custName = (($("cb-cust-name")||{}).value || "").trim() || "Customer";
-        var mult = parseFloat(($("counter-mult-input")||{}).value) || 3;
+        var mult = effectiveRetailMult();
         var linesText = _coLines.map(function(l){
-          var item = state.catalog[skuToIndex(l.sku)];
-          var r = (item && item.mrp) ? Number(item.mrp) : (netRate(l.sku)||0) * mult;
+          var idx = skuToIndex(l.sku), item = state.catalog[idx];
+          var r = (item && item.mrp) ? Number(item.mrp) : (netRate(idx)||0) * mult;
           return (item ? item.product_code : l.sku) + " x " + l.qty + " = " + inr(r * l.qty);
-        }).join("%0A");
+        }).join("\n");
         var totAmt = _coLines.reduce(function(acc, l){
-          var item = state.catalog[skuToIndex(l.sku)];
-          var r = (item && item.mrp) ? Number(item.mrp) : (netRate(l.sku)||0) * mult;
+          var idx = skuToIndex(l.sku), item = state.catalog[idx];
+          var r = (item && item.mrp) ? Number(item.mrp) : (netRate(idx)||0) * mult;
           return acc + (r * l.qty);
         }, 0);
-        var waMsg = "नमस्ते " + custName + ", " + ((state.account&&state.account.company)||"KrishiGears") + " से आपका बिल:%0A" +
-          linesText + "%0A%0Aकुल योग: " + inr(totAmt) + "%0Aधन्यवाद!";
-        var waUrl = "https://wa.me/91" + phone + "?text=" + encodeURIComponent(decodeURIComponent(waMsg));
+        var waMsg = "नमस्ते " + custName + ", " + ((state.account&&state.account.company)||"KrishiGears") + " से आपका बिल:\n" +
+          linesText + "\n\nकुल योग: " + inr(totAmt) + "\nधन्यवाद!";
+        var waUrl = "https://wa.me/91" + phone + "?text=" + encodeURIComponent(waMsg);
         window.open(waUrl, "_blank", "noopener");
 
         // Record in enduser_orders backend
@@ -7970,7 +7973,7 @@
     if ($("view-dispatch")) $("view-dispatch").addEventListener("click", onRequestsClick);
     $("bill-file").addEventListener("change", onBillFileChosen);
     // history routing table + notification deep-link into Requests
-    VIEW_SHOW = { catalog:showCatalog, cart:showCart, orders:showOrders, requests:showRequests, dispatch:showDispatch, more:showMore, pi:showPI, godmode:showGodMode, analytics:function(){ window.location.href = "./dashboard.html"; } };
+    VIEW_SHOW = { catalog:showCatalog, cart:showCart, orders:showOrders, requests:showRequests, dispatch:showDispatch, more:showMore, pi:showPI, analytics:function(){ window.location.href = "./dashboard.html"; } };
     if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", function(e){
       if (!e.data) return;
       if (e.data.go === "requests" && isSupplier()) showRequests();
@@ -7984,9 +7987,6 @@
     if (location.hash === "#analytics" || new URLSearchParams(location.search).get("view") === "analytics"){
       window.location.href = "./dashboard.html";
       return;
-    }
-    if (location.hash === "#godmode" || new URLSearchParams(location.search).get("godmode") === "1" || localStorage.getItem("kg_god_mode") === "1"){
-      window._deepGodMode = true;
     }
 
     $("generate-pi-btn").onclick = function(){
@@ -8047,34 +8047,37 @@
       // to fire on a single tap for dealers, with no re-read and no way back (retail got the
       // sheet in v140; the dealer tap was still unprotected). Same care on both sides of
       // the counter, both sides of the app.
-      var preview = buildPI();
-      var lineCount = preview.lines.length;
-      var shipLine = euShipTo() || "—";
-      askConfirm("Send this order to " + (state.supplierName || "the shop") + "?\n\n" +
-                 lineCount + " part" + (lineCount === 1 ? "" : "s") + " · " + inr(preview.grand) + " total\n" +
-                 // the last moment a wrong address is cheap to fix
-                 "Deliver to: " + shipLine + "\n" +
-                 (state.stalePrices ? "\n⚠ These prices could not be confirmed with the shop just now.\n" : "") +
-                 "No payment now — the shop will confirm.\n\n" +
-                 // The Hindi half used to be one closing reassurance, so a Hindi reader committed
-                 // money without ever being shown the amount, the address, or the price warning.
-                 "यह ऑर्डर भेजें?\n" +
-                 lineCount + " पुर्ज़े · " + inr(preview.grand) + "\n" +
-                 "पता: " + shipLine + "\n" +
-                 (state.stalePrices ? "⚠ क़ीमतें दुकान से पक्की नहीं हो पाईं।\n" : "") +
-                 "अभी भुगतान नहीं — दुकान पुष्टि करेगी।",
-                 { okLabel: "Send order / ऑर्डर भेजें" }).then(function(go){ if (go) submit(); });
-      // Dealer PO path — the sheet retail already had: parts, total, supplier, and no-payment
-      // reminder, in both languages, before the order leaves the phone.
-      var dPrev = buildPI();
-      var dCount = dPrev.lines.length;
-      askConfirm("Send this PO to " + ((seller().company) || "your supplier") + "?\n\n" +
-                 dCount + " part" + (dCount === 1 ? "" : "s") + " · " + inr(dPrev.grand) + " total\n" +
-                 "No payment now — they confirm and send a PI.\n\n" +
-                 "यह परचेज़ ऑर्डर भेजें?\n" +
-                 dCount + " पुर्ज़े · " + inr(dPrev.grand) + "\n" +
-                 "अभी भुगतान नहीं — पुष्टि के बाद PI आएगी।",
-                 { okLabel: "Send PO / भेजें" }).then(function(go){ if (go) submit(); });
+      if (state.enduser){
+        var preview = buildPI();
+        var lineCount = preview.lines.length;
+        var shipLine = euShipTo() || "—";
+        askConfirm("Send this order to " + (state.supplierName || "the shop") + "?\n\n" +
+                   lineCount + " part" + (lineCount === 1 ? "" : "s") + " · " + inr(preview.grand) + " total\n" +
+                   // the last moment a wrong address is cheap to fix
+                   "Deliver to: " + shipLine + "\n" +
+                   (state.stalePrices ? "\n⚠ These prices could not be confirmed with the shop just now.\n" : "") +
+                   "No payment now — the shop will confirm.\n\n" +
+                   // The Hindi half used to be one closing reassurance, so a Hindi reader committed
+                   // money without ever being shown the amount, the address, or the price warning.
+                   "यह ऑर्डर भेजें?\n" +
+                   lineCount + " पुर्ज़े · " + inr(preview.grand) + "\n" +
+                   "पता: " + shipLine + "\n" +
+                   (state.stalePrices ? "⚠ क़ीमतें दुकान से पक्की नहीं हो पाईं।\n" : "") +
+                   "अभी भुगतान नहीं — दुकान पुष्टि करेगी।",
+                   { okLabel: "Send order / ऑर्डर भेजें" }).then(function(go){ if (go) submit(); });
+      } else {
+        // Dealer PO path — the sheet retail already had: parts, total, supplier, and no-payment
+        // reminder, in both languages, before the order leaves the phone.
+        var dPrev = buildPI();
+        var dCount = dPrev.lines.length;
+        askConfirm("Send this PO to " + ((seller().company) || "your supplier") + "?\n\n" +
+                   dCount + " part" + (dCount === 1 ? "" : "s") + " · " + inr(dPrev.grand) + " total\n" +
+                   "No payment now — they confirm and send a PI.\n\n" +
+                   "यह परचेज़ ऑर्डर भेजें?\n" +
+                   dCount + " पुर्ज़े · " + inr(dPrev.grand) + "\n" +
+                   "अभी भुगतान नहीं — पुष्टि के बाद PI आएगी।",
+                   { okLabel: "Send PO / भेजें" }).then(function(go){ if (go) submit(); });
+      }
     };
     $("pi-back-btn").onclick = showCart;
 
@@ -8375,7 +8378,6 @@
     }
     // restore an existing Supabase session (survives reloads)
     sb.auth.getSession().then(function(res){
-      if (window._deepGodMode){ window._deepGodMode = false; showGodMode(); return; }
       var session = res && res.data && res.data.session;
       if (!session || !session.user){ loadCart(); showLogin(); return; }
       var u = session.user;
@@ -8387,7 +8389,6 @@
         painted ? renderCatalogBody() : showCatalog();
       });
     }).catch(function(){
-      if (window._deepGodMode){ window._deepGodMode = false; showGodMode(); return; }
       loadCart(); showLogin();
     });
     if ("serviceWorker" in navigator){ navigator.serviceWorker.register("sw.js").catch(function(){}); }
@@ -8396,6 +8397,5 @@
   document.addEventListener("DOMContentLoaded", init);
 })();
 </script>
-<script src="dev-bootstrap.js"></script>
 </body>
 </html>
