@@ -8260,13 +8260,7 @@
     if ($("dmi-godmode")){
       $("dmi-godmode").onclick = function(){
         setDrawerOpen(false);
-        var entered = prompt("Enter Master Access Key / मास्टर की दर्ज करें:");
-        if (entered && entered.trim() === "krishigears@2026"){
-          try { localStorage.setItem("kg_god_mode", "1"); } catch(e){}
-          showGodMode();
-        } else if (entered) {
-          showToast("Access Denied / अनुमति नहीं है");
-        }
+        showToast("Admin access requires server-side authentication (disabled in static client).");
       };
     }
     var dAuth = $("drawer-auth-btn");
