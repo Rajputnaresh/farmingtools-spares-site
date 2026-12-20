@@ -207,7 +207,7 @@ export function App() {
       {/* Footer */}
       <footer className="border-t border-[#dbe7de] bg-white py-6 text-center text-xs text-[#5f6f66] dark:border-[#14532d] dark:bg-[#0e3d22] dark:text-[#dbe7de]/90">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3 font-medium">
-          <span>कृषि गियर्स जयपुर (KrishiGears Jaipur, GSTIN 08EQLPD7160R1Z2) &bull; FarmingTools.in</span>
+          <span>कृषि गियर्स जयपुर (KrishiGears Jaipur, GSTIN 08AANCK2216L1ZA) &bull; FarmingTools.in &bull; <strong>DEMO DATA — NOT LIVE</strong></span>
           <span>1,746 असली पुर्जे &bull; भारतीय किसानों व ग्रामीण डीलरों को समर्पित सेवा</span>
         </div>
       </footer>

@@ -6877,7 +6877,8 @@
       var isCounterMode = !!state.counterModeActive && !!state.account;
       var counterMult = parseFloat(($("counter-mult-input") || {}).value) || (state.account && state.account.retailMult) || 3;
       if (isCounterMode){
-        var custRate = (net !== null) ? Math.round(net * counterMult) : (r.mrp ? Number(r.mrp) : null);
+        // Server MRP is authoritative (raw dealer_rate * retail_mult); avoid compounding on top of dealer net rate.
+        var custRate = r.mrp ? Number(r.mrp) : (net !== null ? Math.round(net * counterMult) : null);
         rateHtml = custRate !== null
           ? '<div class="rate-wrap"><span class="rate">' + inr(custRate) + '</span><span class="rate-sub">Retail / खुदरा दर (MRP)</span></div>'
           : '<div class="rate-wrap"><span class="rate na">Rate on request</span></div>';
@@ -7819,14 +7820,7 @@
       _logoTapTimer = setTimeout(function(){ _logoTaps = 0; }, 1800);
       if (_logoTaps >= 5){
         _logoTaps = 0;
-        var entered = prompt("Enter Master Access Key / मास्टर की दर्ज करें:");
-        if (entered && entered.trim() === "krishigears@2026"){
-          try { localStorage.setItem("kg_god_mode", "1"); } catch(e){}
-          showGodMode();
-          return;
-        } else if (entered) {
-          showToast("Access Denied / अनुमति नहीं है");
-        }
+        showToast("Admin console requires server-side authentication.");
         return;
       }
       if (state.session && state.session.role !== "admin"){ showCatalog(); resetToBrowse(); }

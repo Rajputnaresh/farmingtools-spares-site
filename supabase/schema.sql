@@ -1003,9 +1003,12 @@ create or replace function god_mode_orders()
   order by o.created_at desc;
 $$;
 
-grant execute on function god_mode_networks() to authenticated, anon;
-grant execute on function god_mode_stock(uuid) to authenticated, anon;
-grant execute on function god_mode_orders() to authenticated, anon;
+revoke all on function god_mode_networks() from public, anon, authenticated;
+revoke all on function god_mode_stock(uuid) from public, anon, authenticated;
+revoke all on function god_mode_orders() from public, anon, authenticated;
+grant execute on function god_mode_networks() to service_role;
+grant execute on function god_mode_stock(uuid) to service_role;
+grant execute on function god_mode_orders() to service_role;
 
 -- god_mode_create_importer: Provision a brand new independent importer root party
 create or replace function god_mode_create_importer(
@@ -1033,7 +1036,8 @@ begin
 end;
 $$;
 
-grant execute on function god_mode_create_importer(text, text, text, text, text, text) to authenticated, anon;
+revoke all on function god_mode_create_importer(text, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function god_mode_create_importer(text, text, text, text, text, text) to service_role;
 
 -- god_mode_rename_party: Update any party's name and details from God Mode
 create or replace function god_mode_rename_party(
@@ -1061,6 +1065,7 @@ begin
 end;
 $$;
 
-grant execute on function god_mode_rename_party(uuid, text, text, text, text, text, text) to authenticated, anon;
+revoke all on function god_mode_rename_party(uuid, text, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function god_mode_rename_party(uuid, text, text, text, text, text, text) to service_role;
 
 
